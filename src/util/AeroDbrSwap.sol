@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.20;
 
-import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 
 interface ISlipstreamRouter {
     struct ExactInputSingleParams {
@@ -24,16 +24,11 @@ interface ISlipstreamFactory {
     function getPool(address tokenA, address tokenB, int24 tickSpacing) external view returns (address);
 }
 
-/// @notice Exact-input execution against the Ethereum DOLA/DBR Slipstream pool.
-/// @dev The integrating helper selects the recipient and supplies the user's minimum output.
+/// @notice Exact-input DBR swaps through the Ethereum Aero DOLA/DBR CL50 pool.
 abstract contract AeroDbrSwap {
     using SafeERC20 for IERC20;
 
     error WrongPool();
-    error UnauthorizedCaller();
-    error UnsupportedPair();
-    error InvalidReceiver();
-    error InvalidAmount();
     error IncompleteSwap();
 
     address public constant DOLA = 0x865377367054516e17014CcdED1e7d814EDC9ce4;
@@ -47,20 +42,11 @@ abstract contract AeroDbrSwap {
         if (factory.getPool(DOLA, DBR, TICK_SPACING) != POOL) revert WrongPool();
     }
 
-    /// @notice Token indices expected by the helper's setCurvePool check.
-    function coins(uint256 index) public pure virtual returns (address) {
-        if (index == 0) return DOLA;
-        if (index == 1) return DBR;
-        revert UnsupportedPair();
-    }
-
+    /// @dev The caller must validate the order and restrict access before pulling funds from msg.sender.
     function _swap(address tokenIn, address tokenOut, uint256 amountIn, uint256 minOut, address receiver)
         internal
         returns (uint256 amountOut)
     {
-        if (amountIn == 0 || minOut == 0) revert InvalidAmount();
-        if (receiver == address(0) || receiver == address(this)) revert InvalidReceiver();
-
         IERC20 input = IERC20(tokenIn);
         uint256 balanceBefore = input.balanceOf(address(this));
         input.safeTransferFrom(msg.sender, address(this), amountIn);
@@ -79,7 +65,6 @@ abstract contract AeroDbrSwap {
         );
 
         // Slipstream can reach the price limit before consuming all input, even if minOut was met.
-        // Revert the entire trade in that case. Ignore any tokens donated before the call.
         if (input.balanceOf(address(this)) != balanceBefore) revert IncompleteSwap();
     }
 }

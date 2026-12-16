@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.20;
 
-import {AeroDbrSwapForkBase, IDbrExchange} from "test/util/AeroDbrSwapForkBase.sol";
-import {AeroDbrSwap} from "src/util/AeroDbrSwap.sol";
+import {AeroDbrSwapForkBase} from "test/util/AeroDbrSwapForkBase.sol";
 import {DbrRewardsSwapAdapter} from "src/util/DbrRewardsSwapAdapter.sol";
 import {DbrHelper} from "src/util/DbrHelper.sol";
 import {INVEscrow} from "src/escrows/INVEscrow.sol";
@@ -125,11 +124,11 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
     }
 
     function testRevertsInvOnlyClaim() public {
-        _assertRolledBack(_claim(0, 10_000, 0), abi.encodeWithSelector(AeroDbrSwap.UnsupportedPair.selector));
+        _assertRolledBack(_claim(0, 10_000, 0), abi.encodeWithSelector(DbrRewardsSwapAdapter.UnsupportedPair.selector));
     }
 
     function testInvLegRevertsEarlierDolaSale() public {
-        _assertRolledBack(_claim(5_000, 5_000, 1), abi.encodeWithSelector(AeroDbrSwap.UnsupportedPair.selector));
+        _assertRolledBack(_claim(5_000, 5_000, 1), abi.encodeWithSelector(DbrRewardsSwapAdapter.UnsupportedPair.selector));
     }
 
     function testSlippageRollsBackClaim() public {
@@ -139,9 +138,9 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
     }
 
     function testCannotBuyDbrThroughRewards() public {
-        vm.expectRevert(AeroDbrSwap.UnsupportedPair.selector);
+        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
         vm.prank(caller);
-        IDbrExchange(address(adapter)).exchange(0, 1, 1 ether, 1, RECEIVER);
+        adapter.exchange(0, 1, 1 ether, 1, RECEIVER);
     }
 
     function _assertRolledBack(DbrHelper.ClaimAndSell memory claim, bytes memory reason) internal {

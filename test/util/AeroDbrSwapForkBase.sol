@@ -4,12 +4,7 @@ pragma solidity ^0.8.20;
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {AeroDbrSwap, ISlipstreamFactory} from "src/util/AeroDbrSwap.sol";
-
-interface IDbrExchange {
-    function exchange(uint256 i, uint256 j, uint256 amountIn, uint256 minOut, address receiver)
-        external
-        returns (uint256);
-}
+import {DbrRewardsSwapAdapter} from "src/util/DbrRewardsSwapAdapter.sol";
 
 interface IAeroMetaQuoter {
     function quoteExactInputSingleV3(address pool, address tokenIn, uint256 amountIn, uint160 sqrtPriceLimitX96)
@@ -28,7 +23,7 @@ abstract contract AeroDbrSwapForkBase is Test {
     address internal constant GOV = 0x926dF14a23BE491164dCF93f4c468A50ef659D5B;
     address internal constant RECEIVER = address(0xb0b);
 
-    AeroDbrSwap internal adapter;
+    DbrRewardsSwapAdapter internal adapter;
     address internal caller;
     bytes private curveCode;
 
@@ -80,23 +75,22 @@ abstract contract AeroDbrSwapForkBase is Test {
     }
 
     function testRejectsInvalidOrdersBeforePullingFunds() public {
-        IDbrExchange exchange = IDbrExchange(address(adapter));
-        vm.expectRevert(AeroDbrSwap.UnauthorizedCaller.selector);
-        exchange.exchange(1, 0, 1 ether, 1, RECEIVER);
+        vm.expectRevert(DbrRewardsSwapAdapter.UnauthorizedCaller.selector);
+        adapter.exchange(1, 0, 1 ether, 1, RECEIVER);
 
         vm.startPrank(caller);
-        vm.expectRevert(AeroDbrSwap.UnsupportedPair.selector);
-        exchange.exchange(1, 1, 1 ether, 1, RECEIVER);
-        vm.expectRevert(AeroDbrSwap.UnsupportedPair.selector);
-        exchange.exchange(2, 0, 1 ether, 1, RECEIVER);
-        vm.expectRevert(AeroDbrSwap.InvalidReceiver.selector);
-        exchange.exchange(1, 0, 1 ether, 1, address(0));
-        vm.expectRevert(AeroDbrSwap.InvalidReceiver.selector);
-        exchange.exchange(1, 0, 1 ether, 1, address(adapter));
-        vm.expectRevert(AeroDbrSwap.InvalidAmount.selector);
-        exchange.exchange(1, 0, 0, 1, RECEIVER);
-        vm.expectRevert(AeroDbrSwap.InvalidAmount.selector);
-        exchange.exchange(1, 0, 1 ether, 0, RECEIVER);
+        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
+        adapter.exchange(1, 1, 1 ether, 1, RECEIVER);
+        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
+        adapter.exchange(2, 0, 1 ether, 1, RECEIVER);
+        vm.expectRevert(DbrRewardsSwapAdapter.InvalidReceiver.selector);
+        adapter.exchange(1, 0, 1 ether, 1, address(0));
+        vm.expectRevert(DbrRewardsSwapAdapter.InvalidReceiver.selector);
+        adapter.exchange(1, 0, 1 ether, 1, address(adapter));
+        vm.expectRevert(DbrRewardsSwapAdapter.InvalidAmount.selector);
+        adapter.exchange(1, 0, 0, 1, RECEIVER);
+        vm.expectRevert(DbrRewardsSwapAdapter.InvalidAmount.selector);
+        adapter.exchange(1, 0, 1 ether, 0, RECEIVER);
         vm.stopPrank();
         _assertClean();
     }
@@ -110,7 +104,7 @@ abstract contract AeroDbrSwapForkBase is Test {
         vm.startPrank(caller);
         DBR.approve(address(adapter), amount);
         vm.expectRevert(AeroDbrSwap.IncompleteSwap.selector);
-        IDbrExchange(address(adapter)).exchange(1, 0, amount, 1, RECEIVER);
+        adapter.exchange(1, 0, amount, 1, RECEIVER);
         vm.stopPrank();
 
         assertEq(DBR.balanceOf(caller), beforeCaller);
@@ -128,10 +122,9 @@ abstract contract AeroDbrSwapForkBase is Test {
         vm.stopPrank();
         vm.startPrank(caller);
         DBR.approve(address(adapter), amount);
-        IDbrExchange exchange = IDbrExchange(address(adapter));
         vm.expectRevert("Too little received");
-        exchange.exchange(1, 0, amount, quote + 1, RECEIVER);
-        uint256 out = exchange.exchange(1, 0, amount, quote, RECEIVER);
+        adapter.exchange(1, 0, amount, quote + 1, RECEIVER);
+        uint256 out = adapter.exchange(1, 0, amount, quote, RECEIVER);
         vm.stopPrank();
         assertEq(out, quote);
         assertEq(DOLA.balanceOf(RECEIVER), quote);
