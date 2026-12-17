@@ -3,8 +3,7 @@ pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
-import {AeroDbrSwap, ISlipstreamFactory} from "src/util/AeroDbrSwap.sol";
-import {DbrRewardsSwapAdapter} from "src/util/DbrRewardsSwapAdapter.sol";
+import {AeroDbrSwapExecutor, ISlipstreamFactory} from "src/util/AeroDbrSwapExecutor.sol";
 
 interface IAeroMetaQuoter {
     function quoteExactInputSingleV3(address pool, address tokenIn, uint256 amountIn, uint160 sqrtPriceLimitX96)
@@ -23,7 +22,7 @@ abstract contract AeroDbrSwapForkBase is Test {
     address internal constant GOV = 0x926dF14a23BE491164dCF93f4c468A50ef659D5B;
     address internal constant RECEIVER = address(0xb0b);
 
-    DbrRewardsSwapAdapter internal adapter;
+    AeroDbrSwapExecutor internal executor;
     address internal caller;
     bytes private curveCode;
 
@@ -56,41 +55,41 @@ abstract contract AeroDbrSwapForkBase is Test {
     }
 
     function _assertClean() internal view {
-        address router = address(adapter.ROUTER());
-        assertEq(DBR.balanceOf(address(adapter)), 0);
-        assertEq(DOLA.balanceOf(address(adapter)), 0);
-        assertEq(DBR.allowance(address(adapter), router), 0);
-        assertEq(DOLA.allowance(address(adapter), router), 0);
+        address router = address(executor.ROUTER());
+        assertEq(DBR.balanceOf(address(executor)), 0);
+        assertEq(DOLA.balanceOf(address(executor)), 0);
+        assertEq(DBR.allowance(address(executor), router), 0);
+        assertEq(DOLA.allowance(address(executor), router), 0);
         assertEq(DBR.balanceOf(TRI_DBR), 0);
         assertEq(DOLA.balanceOf(TRI_DBR), 0);
         assertEq(INV.balanceOf(TRI_DBR), 0);
     }
 
     function testPoolAndIndices() public view {
-        assertEq(adapter.coins(0), address(DOLA));
-        assertEq(adapter.coins(1), address(DBR));
-        assertEq(adapter.POOL(), POOL);
-        ISlipstreamFactory factory = ISlipstreamFactory(adapter.ROUTER().factory());
+        assertEq(executor.coins(0), address(DOLA));
+        assertEq(executor.coins(1), address(DBR));
+        assertEq(executor.POOL(), POOL);
+        ISlipstreamFactory factory = ISlipstreamFactory(executor.ROUTER().factory());
         assertEq(factory.getPool(address(DOLA), address(DBR), 50), POOL);
     }
 
     function testRejectsInvalidOrdersBeforePullingFunds() public {
-        vm.expectRevert(DbrRewardsSwapAdapter.UnauthorizedCaller.selector);
-        adapter.exchange(1, 0, 1 ether, 1, RECEIVER);
+        vm.expectRevert(AeroDbrSwapExecutor.UnauthorizedCaller.selector);
+        executor.exchange(1, 0, 1 ether, 1, RECEIVER);
 
         vm.startPrank(caller);
-        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
-        adapter.exchange(1, 1, 1 ether, 1, RECEIVER);
-        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
-        adapter.exchange(2, 0, 1 ether, 1, RECEIVER);
-        vm.expectRevert(DbrRewardsSwapAdapter.InvalidReceiver.selector);
-        adapter.exchange(1, 0, 1 ether, 1, address(0));
-        vm.expectRevert(DbrRewardsSwapAdapter.InvalidReceiver.selector);
-        adapter.exchange(1, 0, 1 ether, 1, address(adapter));
-        vm.expectRevert(DbrRewardsSwapAdapter.InvalidAmount.selector);
-        adapter.exchange(1, 0, 0, 1, RECEIVER);
-        vm.expectRevert(DbrRewardsSwapAdapter.InvalidAmount.selector);
-        adapter.exchange(1, 0, 1 ether, 0, RECEIVER);
+        vm.expectRevert(AeroDbrSwapExecutor.UnsupportedPair.selector);
+        executor.exchange(1, 1, 1 ether, 1, RECEIVER);
+        vm.expectRevert(AeroDbrSwapExecutor.UnsupportedPair.selector);
+        executor.exchange(2, 0, 1 ether, 1, RECEIVER);
+        vm.expectRevert(AeroDbrSwapExecutor.InvalidReceiver.selector);
+        executor.exchange(1, 0, 1 ether, 1, address(0));
+        vm.expectRevert(AeroDbrSwapExecutor.InvalidReceiver.selector);
+        executor.exchange(1, 0, 1 ether, 1, address(executor));
+        vm.expectRevert(AeroDbrSwapExecutor.InvalidAmount.selector);
+        executor.exchange(1, 0, 0, 1, RECEIVER);
+        vm.expectRevert(AeroDbrSwapExecutor.InvalidAmount.selector);
+        executor.exchange(1, 0, 1 ether, 0, RECEIVER);
         vm.stopPrank();
         _assertClean();
     }
@@ -102,9 +101,9 @@ abstract contract AeroDbrSwapForkBase is Test {
         uint256 beforePool = DBR.balanceOf(POOL);
         uint256 beforeCaller = DBR.balanceOf(caller);
         vm.startPrank(caller);
-        DBR.approve(address(adapter), amount);
-        vm.expectRevert(AeroDbrSwap.IncompleteSwap.selector);
-        adapter.exchange(1, 0, amount, 1, RECEIVER);
+        DBR.approve(address(executor), amount);
+        vm.expectRevert(AeroDbrSwapExecutor.IncompleteSwap.selector);
+        executor.exchange(1, 0, amount, 1, RECEIVER);
         vm.stopPrank();
 
         assertEq(DBR.balanceOf(caller), beforeCaller);
@@ -117,18 +116,18 @@ abstract contract AeroDbrSwapForkBase is Test {
         uint256 amount = 1_000 ether;
         uint256 quote = _quote(DBR, amount);
         vm.startPrank(GOV);
-        DBR.transfer(address(adapter), 1);
+        DBR.transfer(address(executor), 1);
         DBR.transfer(caller, amount);
         vm.stopPrank();
         vm.startPrank(caller);
-        DBR.approve(address(adapter), amount);
+        DBR.approve(address(executor), amount);
         vm.expectRevert("Too little received");
-        adapter.exchange(1, 0, amount, quote + 1, RECEIVER);
-        uint256 out = adapter.exchange(1, 0, amount, quote, RECEIVER);
+        executor.exchange(1, 0, amount, quote + 1, RECEIVER);
+        uint256 out = executor.exchange(1, 0, amount, quote, RECEIVER);
         vm.stopPrank();
         assertEq(out, quote);
         assertEq(DOLA.balanceOf(RECEIVER), quote);
-        assertEq(DBR.balanceOf(address(adapter)), 1);
-        assertEq(DBR.allowance(address(adapter), address(adapter.ROUTER())), 0);
+        assertEq(DBR.balanceOf(address(executor)), 1);
+        assertEq(DBR.allowance(address(executor), address(executor.ROUTER())), 0);
     }
 }

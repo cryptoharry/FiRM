@@ -2,12 +2,12 @@
 pragma solidity ^0.8.20;
 
 import {AeroDbrSwapForkBase} from "test/util/AeroDbrSwapForkBase.sol";
-import {DbrRewardsSwapAdapter} from "src/util/DbrRewardsSwapAdapter.sol";
+import {AeroDbrSwapExecutor} from "src/util/AeroDbrSwapExecutor.sol";
 import {DbrHelper} from "src/util/DbrHelper.sol";
 import {INVEscrow} from "src/escrows/INVEscrow.sol";
 import {IMarket} from "src/interfaces/IMarket.sol";
 
-contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
+contract DbrRewardsHelperForkTest is AeroDbrSwapForkBase {
     DbrHelper internal constant HELPER = DbrHelper(0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335);
     address internal constant USER = address(0xa11ce);
     INVEscrow internal escrow;
@@ -30,15 +30,15 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
         escrow.setClaimer(caller, true);
         vm.stopPrank();
 
-        adapter = new DbrRewardsSwapAdapter();
+        executor = new AeroDbrSwapExecutor();
         vm.prank(GOV);
-        HELPER.setCurvePool(address(adapter), 0, 1, 2);
+        HELPER.setCurvePool(address(executor), 0, 1, 2);
     }
 
     function testSwitchAndRollbackPreserveUserAndMarketPermissions() public {
-        assertEq(address(HELPER.curvePool()), address(adapter));
-        assertEq(adapter.coins(2), address(INV));
-        assertEq(DBR.allowance(caller, address(adapter)), type(uint256).max);
+        assertEq(address(HELPER.curvePool()), address(executor));
+        assertEq(executor.coins(2), address(INV));
+        assertEq(DBR.allowance(caller, address(executor)), type(uint256).max);
         assertEq(DBR.allowance(caller, TRI_DBR), 0);
         assertGt(marketAllowance, 0);
         assertEq(DOLA.allowance(caller, WETH_MARKET), marketAllowance);
@@ -48,7 +48,7 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
         vm.prank(GOV);
         HELPER.setCurvePool(TRI_DBR, 0, 1, 2);
         assertEq(address(HELPER.curvePool()), TRI_DBR);
-        assertEq(DBR.allowance(caller, address(adapter)), 0);
+        assertEq(DBR.allowance(caller, address(executor)), 0);
         assertEq(DBR.allowance(caller, TRI_DBR), type(uint256).max);
         assertTrue(escrow.claimers(caller));
     }
@@ -124,11 +124,11 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
     }
 
     function testRevertsInvOnlyClaim() public {
-        _assertRolledBack(_claim(0, 10_000, 0), abi.encodeWithSelector(DbrRewardsSwapAdapter.UnsupportedPair.selector));
+        _assertRolledBack(_claim(0, 10_000, 0), abi.encodeWithSelector(AeroDbrSwapExecutor.UnsupportedPair.selector));
     }
 
     function testInvLegRevertsEarlierDolaSale() public {
-        _assertRolledBack(_claim(5_000, 5_000, 1), abi.encodeWithSelector(DbrRewardsSwapAdapter.UnsupportedPair.selector));
+        _assertRolledBack(_claim(5_000, 5_000, 1), abi.encodeWithSelector(AeroDbrSwapExecutor.UnsupportedPair.selector));
     }
 
     function testSlippageRollsBackClaim() public {
@@ -137,10 +137,32 @@ contract DbrRewardsSwapAdapterForkTest is AeroDbrSwapForkBase {
         );
     }
 
+    function testPublicSaleCannotUseRewardsHelperApproval() public {
+        vm.startPrank(GOV);
+        assertTrue(DBR.transfer(caller, 10 ether));
+        assertTrue(DBR.transfer(USER, 1 ether));
+        vm.stopPrank();
+        uint256 beforeHelper = DBR.balanceOf(caller);
+        uint256 beforeUser = DBR.balanceOf(USER);
+        uint256 quote = _quote(DBR, 1 ether);
+        vm.startPrank(USER);
+        vm.expectRevert();
+        executor.sellDbr(1 ether, quote, RECEIVER);
+        DBR.approve(address(executor), 1 ether);
+        assertEq(executor.sellDbr(1 ether, quote, RECEIVER), quote);
+        vm.stopPrank();
+        assertEq(DBR.balanceOf(USER), beforeUser - 1 ether);
+        assertEq(DOLA.balanceOf(RECEIVER), quote);
+        assertEq(DBR.balanceOf(caller), beforeHelper);
+        assertEq(DBR.allowance(caller, address(executor)), type(uint256).max);
+        _assertClean();
+    }
+
+
     function testCannotBuyDbrThroughRewards() public {
-        vm.expectRevert(DbrRewardsSwapAdapter.UnsupportedPair.selector);
+        vm.expectRevert(AeroDbrSwapExecutor.UnsupportedPair.selector);
         vm.prank(caller);
-        adapter.exchange(0, 1, 1 ether, 1, RECEIVER);
+        executor.exchange(0, 1, 1 ether, 1, RECEIVER);
     }
 
     function _assertRolledBack(DbrHelper.ClaimAndSell memory claim, bytes memory reason) internal {
